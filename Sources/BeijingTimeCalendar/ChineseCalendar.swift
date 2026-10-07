@@ -109,6 +109,7 @@ enum HolidayKind { case rest, work }   // 休 / 班
 
 enum DayInfoBuilder {
 
+    @MainActor
     static func build(date: Date, displayedMonth: Int, tz: TimeZone) -> DayInfo {
         let g = CN.gregorian(tz)
         let l = CN.lunarCalendar(tz)
@@ -178,30 +179,17 @@ enum DayInfoBuilder {
     }
 }
 
-// MARK: - 法定节假日（休/班），可按年补充
+// MARK: - 法定节假日（休/班）
 
+/// 数据来源由 `HolidayService` 负责（联网为主 + 内置兜底 + 磁盘缓存）。
+/// 本 enum 仅保留同步查询 API，供 `DayInfoBuilder` 与视图层使用。
 enum Holidays {
-    // 键："yyyy-M-d"
-    static let rest: Set<String> = [
-        // 2026 年放假安排（休）
-        "2026-1-1",
-        "2026-2-15", "2026-2-16", "2026-2-17", "2026-2-18", "2026-2-19", "2026-2-20", "2026-2-21",
-        "2026-4-4", "2026-4-5", "2026-4-6",
-        "2026-5-1", "2026-5-2", "2026-5-3", "2026-5-4", "2026-5-5",
-        "2026-6-19", "2026-6-20", "2026-6-21",
-        "2026-9-25", "2026-9-26", "2026-9-27",
-        "2026-10-1", "2026-10-2", "2026-10-3", "2026-10-4", "2026-10-5", "2026-10-6", "2026-10-7", "2026-10-8"
-    ]
-    static let work: Set<String> = [
-        // 调休上班（班）
-        "2026-2-14", "2026-2-22",
-        "2026-9-28", "2026-10-10"
-    ]
-
+    @MainActor
     static func kind(year: Int, month: Int, day: Int) -> HolidayKind? {
         let key = "\(year)-\(month)-\(day)"
-        if rest.contains(key) { return .rest }
-        if work.contains(key) { return .work }
+        let svc = HolidayService.shared
+        if svc.rest.contains(key) { return .rest }
+        if svc.work.contains(key) { return .work }
         return nil
     }
 }

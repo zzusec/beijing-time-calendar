@@ -16,7 +16,12 @@ final class CalendarModel: ObservableObject {
 
     func shiftMonth(_ delta: Int, tz: TimeZone) {
         let cal = CN.gregorian(tz)
-        if let d = cal.date(byAdding: .month, value: delta, to: anchor) { anchor = d }
+        if let d = cal.date(byAdding: .month, value: delta, to: anchor) {
+            anchor = d
+            // 翻到的月份所属年份若未加载，则触发联网拉取该年节假日。
+            let year = cal.component(.year, from: d)
+            Task { @MainActor in HolidayService.shared.loadIfNeeded(year: year) }
+        }
     }
 
     func goToday() {
@@ -40,6 +45,7 @@ struct CalendarPopover: View {
     @EnvironmentObject var clock: Clock
     @EnvironmentObject var settings: AppSettings
     @StateObject private var model = CalendarModel()
+    @StateObject private var holidays = HolidayService.shared
     @State private var showSettings = false
 
     var body: some View {
@@ -62,6 +68,8 @@ struct CalendarPopover: View {
         .frame(width: 340)
         .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(clock.$now) { model.refreshToday($0, tz: settings.timeZone) }
+        // 持有 holidays 让网格在其 rest/work 更新时自动重绘
+        .environmentObject(holidays)
     }
 }
 
@@ -348,6 +356,7 @@ struct FooterBar: View {
 struct SettingsPanel: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var clock: Clock
+    @EnvironmentObject var holidays: HolidayService
     @StateObject private var updater = Updater()
     @State private var launchAtLogin = LoginItem.isEnabled
     @State private var customInput = ""
@@ -459,6 +468,21 @@ struct SettingsPanel: View {
             }
             .frame(height: 22)
 
+            // 节假日数据刷新
+            HStack(spacing: 8) {
+                holidayStatusView
+                Spacer(minLength: 8)
+                Button {
+                    holidays.forceRefresh()
+                } label: {
+                    Text("立即刷新").font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(holidays.isRefreshing)
+            }
+            .frame(height: 22)
+
             Divider().padding(.vertical, 2)
 
             HStack(spacing: 8) {
@@ -510,6 +534,27 @@ struct SettingsPanel: View {
             }
         case .failed:
             Text("校时失败，请检查网络").font(.system(size: 11)).foregroundStyle(.red)
+        }
+    }
+
+    /// 节假日数据状态：刷新中 / 已更新 / 使用内置数据 / 失败
+    @ViewBuilder
+    var holidayStatusView: some View {
+        if holidays.isRefreshing {
+            HStack(spacing: 4) {
+                ProgressView().controlSize(.small).scaleEffect(0.7)
+                Text("更新中…").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        } else if holidays.lastRefreshFailed {
+            Text("刷新失败，使用内置数据").font(.system(size: 11)).foregroundStyle(.orange)
+        } else if let last = holidays.lastFetch {
+            HStack(spacing: 4) {
+                Text("已更新").font(.system(size: 11)).foregroundStyle(.green)
+                Text(relativeAgo(clock.now.timeIntervalSince(last)))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        } else {
+            Text("使用内置数据").font(.system(size: 11)).foregroundStyle(.secondary)
         }
     }
 

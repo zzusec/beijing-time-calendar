@@ -24,6 +24,12 @@ struct BeijingTimeCalendarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var clock = Clock()
     @StateObject private var settings = AppSettings()
+    @StateObject private var holidays = HolidayService.shared
+
+    init() {
+        // 启动即加载当前年 ± 1 的节假日数据；超 7 天则后台刷新。
+        Task { @MainActor in HolidayService.shared.bootstrap() }
+    }
 
     var body: some Scene {
         MenuBarExtra {
