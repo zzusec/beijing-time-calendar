@@ -36,6 +36,29 @@ final class CalendarModel: ObservableObject {
 
 // MARK: - 主弹窗
 
+/// 承载弹窗内容的自然高度，用于把 MenuBarExtra 面板对齐到实际内容。
+struct PanelHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// MenuBarExtra 的面板只增高不回缩：展开设置后收起，窗口仍停在展开高度，
+/// 内容被重新居中，看起来就是「整个菜单往上移」。这里在每次内容高度变化后
+/// 把面板高度对齐到内容自然高度并保持顶边不动，于是展开时新选项往下展示，
+/// 收起时窗口同步缩回，顶部内容始终停在原位。
+func resizePanel(to height: CGFloat) {
+    guard let win = NSApp.windows.first(where: {
+        $0.isVisible && $0.level.rawValue > 0
+            && String(describing: type(of: $0)).contains("MenuBarExtra")
+    }) else { return }
+    guard abs(win.frame.height - height) > 0.5 else { return }
+    var frame = win.frame
+    let top = frame.maxY
+    frame.size.height = height
+    frame.origin.y = top - height
+    win.setFrame(frame, display: true)
+}
+
 struct CalendarPopover: View {
     @EnvironmentObject var clock: Clock
     @EnvironmentObject var settings: AppSettings
@@ -61,6 +84,13 @@ struct CalendarPopover: View {
         }
         .frame(width: 340)
         .background(Color(nsColor: .windowBackgroundColor))
+        .background(GeometryReader { g in
+            Color.clear.preference(key: PanelHeightKey.self, value: g.size.height)
+        })
+        .onPreferenceChange(PanelHeightKey.self) { h in
+            guard h > 1 else { return }
+            DispatchQueue.main.async { resizePanel(to: h) }
+        }
         .onReceive(clock.$now) { model.refreshToday($0, tz: settings.timeZone) }
     }
 }
@@ -316,7 +346,9 @@ struct FooterBar: View {
     var body: some View {
         HStack {
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) { showSettings.toggle() }
+                // 不用 withAnimation：包裹后 MenuBarExtra 面板不会随内容增高，
+                // 展开的设置面板会被居中裁切、菜单整体上移。直接切换让面板重新测量高度。
+                showSettings.toggle()
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "gearshape")
