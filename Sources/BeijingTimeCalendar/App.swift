@@ -19,33 +19,65 @@ enum LoginItem {
     }
 }
 
-@main
-struct BeijingTimeCalendarApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @StateObject private var clock = Clock()
-    @StateObject private var settings = AppSettings()
-    @StateObject private var holidays = HolidayService.shared
+/// 纯状态栏应用：没有主窗口，入口由 main.swift 手动建立 NSApplication。
+/// 不用 SwiftUI 的 App/MenuBarExtra——MenuBarExtra 会把面板右缘钉在状态栏项右缘上，
+/// 无法让弹窗居中于状态栏项正下方。
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem!
+    private let popover = NSPopover()
+    private var cancellables = Set<AnyCancellable>()
 
-    init() {
+    func applicationDidFinishLaunching(_ notification: Notification) {
         // 启动即加载当前年 ± 1 的节假日数据；超 7 天则后台刷新。
         Task { @MainActor in HolidayService.shared.bootstrap() }
-    }
 
-    var body: some Scene {
-        MenuBarExtra {
-            CalendarPopover()
+        let clock = Clock.shared
+        let settings = AppSettings.shared
+
+        popover.behavior = .transient
+        // 关闭系统自带的展开动画：动画期间弹窗会先按旧内容渲染一帧，看起来是闪烁。
+        popover.animates = false
+        let host = NSHostingController(
+            rootView: CalendarPopover()
                 .environmentObject(clock)
                 .environmentObject(settings)
-        } label: {
-            Text(clock.menuBarText(settings: settings))
-        }
-        .menuBarExtraStyle(.window)
-    }
-}
+        )
+        // 内容高度变化（展开/收起设置）时让弹窗跟着变高，不需要手动改窗口 frame。
+        host.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = host
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.title = clock.menuBarText(settings: settings)
+            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            button.target = self
+            button.action = #selector(togglePopover)
+        }
+
+        clock.$now
+            .sink { [weak self] _ in self?.refreshTitle() }
+            .store(in: &cancellables)
+        // 设置变化（秒数开关、时区）也要重画状态栏文字。
+        settings.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.refreshTitle() } }
+            .store(in: &cancellables)
+    }
+
+    /// 弹窗关掉后应用继续留在状态栏。
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    private func refreshTitle() {
+        statusItem?.button?.title = Clock.shared.menuBarText(settings: AppSettings.shared)
+    }
+
+    @objc private func togglePopover() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
     }
 }
 
@@ -53,6 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @MainActor
 final class Clock: ObservableObject {
+    /// 全局单例：状态栏项与弹窗内容必须读同一个时钟。
+    static let shared = Clock()
+
     enum SyncStatus: Equatable { case idle, syncing, synced(TimeSyncResult), failed(String) }
 
     @Published var now = Date()
@@ -172,6 +207,9 @@ func relativeAgo(_ seconds: TimeInterval) -> String {
 // MARK: - 设置（持久化）
 
 final class AppSettings: ObservableObject {
+    /// 全局单例：状态栏项与弹窗内容必须读同一份设置。
+    static let shared = AppSettings()
+
     @AppStorage("timeZoneID") var timeZoneID: String = "Asia/Shanghai" {
         didSet { objectWillChange.send() }
     }
