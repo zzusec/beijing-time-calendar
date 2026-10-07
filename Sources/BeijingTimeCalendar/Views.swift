@@ -316,8 +316,8 @@ struct FooterBar: View {
     var body: some View {
         HStack {
             Button {
-                // 不用 withAnimation：包裹后 MenuBarExtra 面板不会随内容增高，
-                // 展开的设置面板会被居中裁切、菜单整体上移。直接切换让面板重新测量高度。
+                // 不用 withAnimation：包裹后弹窗尺寸不会随内容变化重新测量，
+                // 展开的设置面板会被裁切。直接切换让 NSHostingController 重新出尺寸。
                 showSettings.toggle()
             } label: {
                 HStack(spacing: 4) {

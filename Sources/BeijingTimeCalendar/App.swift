@@ -27,6 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var cancellables = Set<AnyCancellable>()
+    /// 本地点击监听：点弹窗外面就收起。应用是 accessory（不抢焦点），
+    /// 只靠 popover.behavior = .transient 收不到外部点击。
+    private var outsideClickMonitor: Any?
+    private var outsideClickGlobal: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 启动即加载当前年 ± 1 的节假日数据；超 7 天则后台刷新。
@@ -74,10 +78,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func togglePopover() {
         guard let button = statusItem.button else { return }
         if popover.isShown {
-            popover.performClose(nil)
+            closePopover()
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            startWatchingOutsideClicks()
         }
+    }
+
+    private func closePopover() {
+        stopWatchingOutsideClicks()
+        popover.performClose(nil)
+    }
+
+    /// 点弹窗外面就收起。用两个监听覆盖两种情况：
+    /// - global：点击落在别的应用上（本应用不会收到该事件）
+    /// - local：点击落在本应用自己的其他窗口/状态栏项上
+    /// 点在弹窗内部、或点状态栏项（那是切换开关）时不收起。
+    private func startWatchingOutsideClicks() {
+        stopWatchingOutsideClicks()
+        let handler: (NSEvent) -> Void = { [weak self] event in
+            guard let self, self.popover.isShown else { return }
+            guard let contentWindow = self.popover.contentViewController?.view.window else { return }
+            let screenPoint = NSEvent.mouseLocation
+            if contentWindow.frame.contains(screenPoint) { return }
+            if let button = self.statusItem.button, button.window?.frame.contains(screenPoint) == true { return }
+            self.closePopover()
+        }
+        outsideClickGlobal = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown], handler: handler)
+        outsideClickMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { event in
+            handler(event)
+            return event
+        }
+    }
+
+    private func stopWatchingOutsideClicks() {
+        if let m = outsideClickGlobal { NSEvent.removeMonitor(m); outsideClickGlobal = nil }
+        if let m = outsideClickMonitor { NSEvent.removeMonitor(m); outsideClickMonitor = nil }
     }
 }
 
