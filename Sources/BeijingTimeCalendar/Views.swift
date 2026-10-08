@@ -211,8 +211,9 @@ struct DayCellView: View {
     var subColor: Color {
         if isToday { return .white.opacity(0.95) }
         if !info.isCurrentMonth { return Color.secondary.opacity(0.35) }
-        if info.isFestivalDay { return .red }
-        if info.solarTerm != nil { return .orange }
+        // 节气原先用 .orange，在浅灰底上的小字对比太弱（用户反馈“不明显”），
+        // 改用和节日/周末一致的红色，和「今天」的橘色底也不会再撞色。
+        if info.isFestivalDay || info.solarTerm != nil { return .red }
         return .secondary
     }
 
@@ -287,7 +288,7 @@ struct SelectedDetail: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
                 if let f = info.festival { badge(f, .red) }
-                if let t = info.solarTerm { badge(t, .orange) }
+                if let t = info.solarTerm { badge(t, .red) }
                 if info.holiday == .work {
                     badge("调休上班", .blue)
                 } else if info.holiday == .rest {
