@@ -21,13 +21,27 @@
 
 ## 🛠 技术
 
-- 纯原生 **SwiftUI + AppKit**（`MenuBarExtra`），无第三方依赖
+- 纯原生 **SwiftUI + AppKit**（`NSStatusItem` + `NSPopover`），无第三方依赖
 - 农历基于系统 `Calendar(.chinese)`
 - 24 节气采用「寿星公式」计算（适用 2000–2099）
 - 节日含公历固定、农历固定、按周（母亲节/父亲节/感恩节）及除夕特判
 - 法定节假日 休/班 为数据表，已内置 2026 全年安排
 
-## 📦 构建运行
+## 📦 安装
+
+从 [Releases](https://github.com/zzusec/beijing-time-calendar/releases/latest) 下载 `.dmg`，
+打开后把 App 拖进「应用程序」。
+
+App 未做 Apple 公证（ad-hoc 签名），首次打开若提示「已损坏」或「无法验证开发者」，
+在 App 上**右键 → 打开 → 打开**即可；或用命令行去掉隔离标记：
+
+```bash
+xattr -dr com.apple.quarantine /Applications/北京时间万年历.app
+```
+
+之后 App 内的「检查更新」可自动升级，不受此限制。
+
+## 🛠 构建运行
 
 需要 macOS 13+ 与 Xcode（含 Swift 5.9+）。
 
