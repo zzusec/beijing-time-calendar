@@ -91,6 +91,30 @@ final class TimeSyncServiceTests: XCTestCase {
         XCTAssertTrue(Updater.isNewer("2.0", than: "1.10"))
     }
 
+    // MARK: - 检查更新（不依赖 rate-limited 的 GitHub API）
+
+    @MainActor
+    func testParsesTagFromLatestReleaseRedirect() {
+        XCTAssertEqual(
+            Updater.tagFromLatestURL(URL(string: "https://github.com/zzusec/beijing-time-calendar/releases/tag/v1.17")!),
+            "v1.17")
+        // 末尾带斜杠
+        XCTAssertEqual(
+            Updater.tagFromLatestURL(URL(string: "https://github.com/zzusec/beijing-time-calendar/releases/tag/v1.17/")!),
+            "v1.17")
+        // 带 query / fragment
+        XCTAssertEqual(
+            Updater.tagFromLatestURL(URL(string: "https://github.com/o/r/releases/tag/v2.0?foo=1#bar")!),
+            "v2.0")
+    }
+
+    @MainActor
+    func testRejectsNonTagURLs() {
+        XCTAssertNil(Updater.tagFromLatestURL(URL(string: "https://github.com/o/r/releases/latest")!))
+        XCTAssertNil(Updater.tagFromLatestURL(URL(string: "https://github.com/o/r/releases")!))
+        XCTAssertNil(Updater.tagFromLatestURL(URL(string: "https://github.com/o/r/releases/tag/")!))
+    }
+
     func testRejectsNTPResponseWithMismatchedOriginTimestamp() {
         let request = NTPClient.makeRequestPacket(at: 1_720_000_000)
         var response = [UInt8](repeating: 0, count: 48)

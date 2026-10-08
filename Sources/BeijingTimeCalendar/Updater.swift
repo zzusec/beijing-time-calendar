@@ -133,8 +133,68 @@ final class Updater: ObservableObject {
         return text
     }
 
-    /// 请求 GitHub 最新 Release，返回 (tag_name, 下载/发布页 URL)
+    /// 请求 GitHub 最新 Release，返回 (tag_name, DMG 直链或发布页 URL)
+    ///
+    /// 不走 api.github.com：未登录的 API 限额只有 60 次/小时/**IP**，同一出口 NAT 下
+    /// 别的程序很容易把它用光，此时 403 会让「检查更新」直接失败（用户 2026-10-08 遇到）。
+    /// 改读 HTML 的 `/releases/latest`，它 302 跳到 tag 页，不受 API 限额影响。
     private static func fetchLatest() async throws -> (String, URL) {
+        // 主路径：跟随 302 从落点 URL 里拿 tag
+        if let tag = try? await latestTagViaRedirect() {
+            return (tag, await assetURL(tag: tag))
+        }
+        // 兜底：个别网络会拦掉 GitHub 的 302，退回 API
+        return try await fetchLatestViaAPI()
+    }
+
+    /// 跟随 `/releases/latest` 的 302，从最终 URL 取 tag（如 v1.17）
+    private static func latestTagViaRedirect() async throws -> String {
+        let latest = URL(string: "https://github.com/\(AppInfo.repo)/releases/latest")!
+        var req = URLRequest(url: latest)
+        req.httpMethod = "HEAD"
+        req.setValue("text/html", forHTTPHeaderField: "Accept")
+        req.setValue("BeijingTimeCalendar", forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 12
+
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
+              let final = http.url, let tag = tagFromLatestURL(final) else {
+            throw URLError(.cannotParseResponse)
+        }
+        return tag
+    }
+
+    /// 从 `/releases/latest` 的落点 URL 解析 tag；抽成纯函数便于测试。
+    static func tagFromLatestURL(_ url: URL) -> String? {
+        // 用 path 而不是 absoluteString，query / fragment 才不会混进 tag
+        let path = url.path
+        guard let r = path.range(of: "/releases/tag/", options: .backwards) else { return nil }
+        let tag = String(path[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !tag.isEmpty, !tag.contains("/") else { return nil }
+        return tag
+    }
+
+    /// 按 make_dmg.sh 的命名约定拼 DMG 直链，并用 HEAD 确认它真的存在；
+    /// 对不上时退回 release 页面（此时 `upgrade` 会打开浏览器）。
+    private static func assetURL(tag: String) async -> URL {
+        let version = tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+        let guess = URL(string: "https://github.com/\(AppInfo.repo)/releases/download/\(tag)/BeijingTimeCalendar-\(version).dmg")!
+        if await exists(guess) { return guess }
+        return URL(string: "https://github.com/\(AppInfo.repo)/releases/tag/\(tag)") ?? AppInfo.releasesPage
+    }
+
+    private static func exists(_ url: URL) async -> Bool {
+        var req = URLRequest(url: url)
+        req.httpMethod = "HEAD"
+        req.setValue("BeijingTimeCalendar", forHTTPHeaderField: "User-Agent")
+        req.timeoutInterval = 12
+        guard let (_, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse else { return false }
+        return http.statusCode == 200
+    }
+
+    /// 兜底：走 GitHub API（会受 60 次/小时/IP 的未登录限额）
+    private static func fetchLatestViaAPI() async throws -> (String, URL) {
         let api = URL(string: "https://api.github.com/repos/\(AppInfo.repo)/releases/latest")!
         var req = URLRequest(url: api)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
