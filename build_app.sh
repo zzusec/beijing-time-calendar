@@ -4,9 +4,18 @@ cd "$(dirname "$0")"
 
 APP_NAME="北京时间万年历"
 BUNDLE_ID="com.hx10.beijingtimecalendar"
-VERSION="1.18"
+VERSION="1.19"
 BUILD_DIR=".build/release"
 APP_DIR="$APP_NAME.app"
+
+# CommandLineTools 的 MacOSX27.2.sdk 将 @State 声明为 SwiftUIMacros 宏但未附带插件库；
+# 若当前未安装完整 Xcode 且同目录存在 MacOSX26.sdk，则自动回退到 MacOSX26.sdk 构建。
+if [ -z "${SDKROOT:-}" ] \
+   && [ "$(xcode-select -p 2>/dev/null)" = "/Library/Developer/CommandLineTools" ] \
+   && [ ! -f "/Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/libSwiftUIMacros.dylib" ] \
+   && [ -d "/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk" ]; then
+    export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk"
+fi
 
 swift build -c release
 

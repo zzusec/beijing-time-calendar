@@ -39,6 +39,7 @@ final class CalendarModel: ObservableObject {
 struct CalendarPopover: View {
     @EnvironmentObject var clock: Clock
     @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var layout: PopoverLayout
     @StateObject private var model = CalendarModel()
     @State private var showSettings = false
 
@@ -50,17 +51,24 @@ struct CalendarPopover: View {
             WeekdayHeader()
             MonthGrid(model: model)
                 .padding(.horizontal, 10)
-            Divider().padding(.top, 4)
+            Divider().padding(.top, 2)
             SelectedDetail(model: model)
             Divider()
             FooterBar(showSettings: $showSettings)
             if showSettings {
                 Divider()
-                SettingsPanel()
+                ViewThatFits(in: .vertical) {
+                    SettingsPanel()
+                    ScrollView {
+                        SettingsPanel()
+                    }
+                }
+                .frame(maxHeight: layout.settingsMaxHeight)
             }
         }
         .frame(width: 340)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.white.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
         .onReceive(clock.$now) { model.refreshToday($0, tz: settings.timeZone) }
     }
 }
@@ -76,9 +84,9 @@ struct HeaderView: View {
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second, .weekday], from: clock.now)
         let weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][(c.weekday ?? 1) - 1]
 
-        return VStack(spacing: 4) {
+        return VStack(spacing: 3) {
             Text(String(format: "%02d:%02d:%02d", c.hour ?? 0, c.minute ?? 0, c.second ?? 0))
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .font(.system(size: 32, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.primary)
             HStack(spacing: 8) {
@@ -88,7 +96,7 @@ struct HeaderView: View {
             }
             .font(.system(size: 13, weight: .medium))
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
     }
 }
@@ -123,7 +131,7 @@ struct MonthNavBar: View {
             navButton("chevron.right") { model.shiftMonth(1, tz: settings.timeZone) }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
     }
 
     func navButton(_ icon: String, action: @escaping () -> Void) -> some View {
@@ -148,7 +156,7 @@ struct WeekdayHeader: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.bottom, 4)
+        .padding(.bottom, 3)
     }
 }
 
@@ -254,9 +262,9 @@ struct DayCellView: View {
                     .minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.vertical, 3)
         }
-        .frame(height: 46)
+        .frame(height: 42)
         .contentShape(Rectangle())
     }
 }
@@ -297,7 +305,7 @@ struct SelectedDetail: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
     }
 
     func badge(_ text: String, _ color: Color) -> some View {
@@ -342,7 +350,7 @@ struct FooterBar: View {
         }
         .font(.system(size: 12))
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
     }
 }
 
@@ -383,11 +391,11 @@ struct SettingsPanel: View {
             Spacer(minLength: 8)
             control().frame(width: 150, alignment: .trailing)
         }
-        .frame(height: 22)
+        .frame(height: 20)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             row("时区") {
                 Menu(zoneLabel) {
                     ForEach(AppSettings.commonZones, id: \.0) { z in
@@ -414,7 +422,7 @@ struct SettingsPanel: View {
                 .controlSize(.small)
             }
 
-            Divider().padding(.vertical, 2)
+            Divider()
 
             // NTP 网络校时
             row("校时服务器") {
@@ -460,19 +468,19 @@ struct SettingsPanel: View {
                 .controlSize(.small)
                 .disabled(clock.syncStatus == .syncing)
             }
-            .frame(height: 22)
+            .frame(height: 20)
 
-            Divider().padding(.vertical, 2)
+            Divider()
 
             HStack(spacing: 8) {
                 Text("版本 \(AppInfo.version)").font(.system(size: 12, weight: .medium))
                 Spacer(minLength: 8)
                 updateArea
             }
-            .frame(height: 22)
+            .frame(height: 20)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .onAppear {
             launchAtLogin = LoginItem.isEnabled
             if settings.useCustomNTP { customInput = settings.ntpServer }

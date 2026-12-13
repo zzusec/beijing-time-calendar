@@ -38,14 +38,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let clock = Clock.shared
         let settings = AppSettings.shared
+        let layout = PopoverLayout.shared
 
         popover.behavior = .transient
+        // 固定浅色外观以配合纯白背景，避免系统切到深色模式后出现白底浅字或深色尖角。
+        popover.appearance = NSAppearance(named: .aqua)
         // 关闭系统自带的展开动画：动画期间弹窗会先按旧内容渲染一帧，看起来是闪烁。
         popover.animates = false
         let host = NSHostingController(
             rootView: CalendarPopover()
                 .environmentObject(clock)
                 .environmentObject(settings)
+                .environmentObject(layout)
         )
         // 内容高度变化（展开/收起设置）时让弹窗跟着变高，不需要手动改窗口 frame。
         host.sizingOptions = [.preferredContentSize]
@@ -80,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             closePopover()
         } else {
+            PopoverLayout.shared.update(for: button.window?.screen ?? NSScreen.main)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             startWatchingOutsideClicks()
         }
@@ -117,6 +122,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stopWatchingOutsideClicks() {
         if let m = outsideClickGlobal { NSEvent.removeMonitor(m); outsideClickGlobal = nil }
         if let m = outsideClickMonitor { NSEvent.removeMonitor(m); outsideClickMonitor = nil }
+    }
+}
+
+// MARK: - 弹窗高度预算（防止超过屏幕 visibleFrame 导致 NSPopover 向左翻转）
+
+@MainActor
+final class PopoverLayout: ObservableObject {
+    static let shared = PopoverLayout()
+
+    /// NSPopover 顶部箭头 + 窗口外框阴影占用的额外垂直高度（实测约 46pt，预留 56pt 安全余量）。
+    nonisolated static let popoverChromeReserve: CGFloat = 56
+    /// 上半部分日历固定区域高度预算（Header + 月历 + 详情 + 底栏约 440pt，预留 452pt）。
+    nonisolated static let calendarBaseReserve: CGFloat = 452
+
+    @Published private(set) var settingsMaxHeight: CGFloat =
+        PopoverLayout.computeSettingsMaxHeight(for: NSScreen.main?.visibleFrame.height)
+
+    nonisolated static func computeMaxContentHeight(for visibleScreenHeight: CGFloat?) -> CGFloat {
+        let h = visibleScreenHeight ?? 772
+        return max(520, h - popoverChromeReserve)
+    }
+
+    nonisolated static func computeSettingsMaxHeight(for visibleScreenHeight: CGFloat?) -> CGFloat {
+        max(120, computeMaxContentHeight(for: visibleScreenHeight) - calendarBaseReserve)
+    }
+
+    func update(for screen: NSScreen?) {
+        let next = Self.computeSettingsMaxHeight(for: screen?.visibleFrame.height)
+        if abs(next - settingsMaxHeight) > 0.5 {
+            settingsMaxHeight = next
+        }
     }
 }
 

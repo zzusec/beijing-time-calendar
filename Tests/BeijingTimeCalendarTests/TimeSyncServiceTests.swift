@@ -154,3 +154,20 @@ final class RelativeAgoTests: XCTestCase {
         XCTAssertEqual(relativeAgo(7300), "2 小时前")
     }
 }
+
+final class PopoverLayoutTests: XCTestCase {
+    func testPopoverHeightBudgetStaysWithinVisibleScreenFrame() {
+        // 1440x900 屏幕扣掉菜单栏与 Dock 后 visibleFrame.height = 772
+        let visibleHeight: CGFloat = 772
+        let settingsMax = PopoverLayout.computeSettingsMaxHeight(for: visibleHeight)
+        let totalWithChrome = PopoverLayout.calendarBaseReserve + settingsMax + PopoverLayout.popoverChromeReserve
+
+        XCTAssertLessThanOrEqual(totalWithChrome, visibleHeight, "展开设置后的总高度不能超过 visibleFrame，否则 NSPopover 会向左翻转")
+        XCTAssertGreaterThanOrEqual(settingsMax, 240, "772pt 可用高度下应足够完整展开设置面板而不必滚动")
+    }
+
+    func testPopoverHeightBudgetClampsOnVeryShortScreens() {
+        let settingsMax = PopoverLayout.computeSettingsMaxHeight(for: 600)
+        XCTAssertEqual(settingsMax, 120)
+    }
+}
