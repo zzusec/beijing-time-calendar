@@ -272,18 +272,18 @@ struct DayCellView: View {
                     .overlay(alignment: .topTrailing) {
                         if let b = badge {
                             Text(b.0)
-                                .font(.system(size: 8, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(isToday ? .white : b.1)
-                                .frame(width: 14, height: 14)
+                                .frame(width: 17, height: 17)
                                 .overlay(
                                     HandDrawnCircle(seed: info.date.timeIntervalSince1970 / 86_400)
                                         .stroke(
                                             isToday ? Color.white : b.1,
-                                            style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
+                                            style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
                                         )
                                 )
                                 .opacity(info.isCurrentMonth || isToday ? 1 : 0.65)
-                                .offset(x: 15, y: -5)
+                                .offset(x: 16, y: -6)
                         }
                     }
                 Text(info.primaryText)
