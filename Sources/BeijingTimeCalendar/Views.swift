@@ -7,11 +7,12 @@ final class CalendarModel: ObservableObject {
     @Published var anchor: Date   // 显示月份内任意一天
     @Published var selected: Date
 
-    private var lastToday = Date()
+    private var lastToday: Date
 
-    init() {
-        anchor = Date()
-        selected = Date()
+    init(now: Date = Date()) {
+        anchor = now
+        selected = now
+        lastToday = now
     }
 
     func shiftMonth(_ delta: Int, tz: TimeZone) {
@@ -25,11 +26,18 @@ final class CalendarModel: ObservableObject {
         lastToday = Date()
     }
 
-    /// 跨午夜时若用户仍停留在「今天」（未手动选其他日期），则让选中跟随到新的今天
+    /// 跨午夜时若用户仍停留在「今天」（未手动选其他日期），则让选中跟随到新的今天；
+    /// 若当时正停在旧「今天」所在的月份（未手动翻月），跨月时一并翻到新月份。
+    /// 状态栏 App 可以连续运行数周，否则跨月后点开弹窗仍会停在上个月。
     func refreshToday(_ now: Date, tz: TimeZone) {
         let cal = CN.gregorian(tz)
         guard !cal.isDate(now, inSameDayAs: lastToday) else { return }
-        if cal.isDate(selected, inSameDayAs: lastToday) { selected = now }
+        if cal.isDate(selected, inSameDayAs: lastToday) {
+            selected = now
+            if cal.isDate(anchor, equalTo: lastToday, toGranularity: .month) {
+                anchor = now
+            }
+        }
         lastToday = now
     }
 }
@@ -165,6 +173,8 @@ struct WeekdayHeader: View {
 struct MonthGrid: View {
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var clock: Clock
+    // 观察节假日数据：联网/刷新完成后立即重绘，不用等下一秒时钟 tick。
+    @EnvironmentObject var holidays: HolidayService
     @ObservedObject var model: CalendarModel
 
     var body: some View {
@@ -208,24 +218,38 @@ struct DayCellView: View {
     let isToday: Bool
     let isSelected: Bool
 
+    /// 非本月单元格的淡化系数
+    private var monthOpacity: Double { info.isCurrentMonth ? 1 : 0.55 }
+
     var numberColor: Color {
         if isToday { return .white }
+        // 休息日 / 节日：非本月也保持红色（淡化）。这样 12 月视图里的 1 月 1 日元旦
+        // 会和本月节假日一样是红色并带「休」角标，而不是灰掉看不出放假。
+        if info.holiday == .rest || info.isFestivalDay {
+            return .red.opacity(monthOpacity)
+        }
+        // 调休上班日不算周末休息
+        if info.holiday == .work {
+            return info.isCurrentMonth ? .primary : Color.secondary.opacity(0.5)
+        }
         if !info.isCurrentMonth { return Color.secondary.opacity(0.4) }
-        if info.isFestivalDay || info.holiday == .rest { return .red }
         if info.weekday == 1 || info.weekday == 7 { return .red }
         return .primary
     }
 
     var subColor: Color {
         if isToday { return .white.opacity(0.95) }
-        if !info.isCurrentMonth { return Color.secondary.opacity(0.35) }
         // 节气原先用 .orange，在浅灰底上的小字对比太弱（用户反馈“不明显”），
         // 改用和节日/周末一致的红色，和「今天」的橘色底也不会再撞色。
-        if info.isFestivalDay || info.solarTerm != nil { return .red }
+        // 非本月同样保留（淡化），避免下月的「元旦」「小寒」等变成灰色。
+        if info.isFestivalDay || info.solarTerm != nil {
+            return .red.opacity(monthOpacity)
+        }
+        if !info.isCurrentMonth { return Color.secondary.opacity(0.35) }
         return .secondary
     }
 
-    // 角标：调休上班 = 调；法定假日/周末 = 休
+    // 角标：调休上班 = 班；法定假日 = 休。非本月也显示，跨月的放假安排不被藏掉。
     var badge: (String, Color)? {
         if info.holiday == .work { return ("班", .blue) }
         if info.holiday == .rest { return ("休", .green) }
@@ -246,12 +270,19 @@ struct DayCellView: View {
                     .font(.system(size: 16, weight: isToday ? .bold : .regular, design: .rounded))
                     .foregroundStyle(numberColor)
                     .overlay(alignment: .topTrailing) {
-                        if info.isCurrentMonth, let b = badge {
+                        if let b = badge {
                             Text(b.0)
                                 .font(.system(size: 8, weight: .semibold))
                                 .foregroundStyle(isToday ? .white : b.1)
                                 .frame(width: 14, height: 14)
-                                .overlay(Circle().stroke(isToday ? Color.white : b.1, lineWidth: 1))
+                                .overlay(
+                                    HandDrawnCircle(seed: info.date.timeIntervalSince1970 / 86_400)
+                                        .stroke(
+                                            isToday ? Color.white : b.1,
+                                            style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
+                                        )
+                                )
+                                .opacity(info.isCurrentMonth || isToday ? 1 : 0.65)
                                 .offset(x: 15, y: -5)
                         }
                     }
@@ -269,10 +300,56 @@ struct DayCellView: View {
     }
 }
 
+// MARK: - 手绘感圆圈（休 / 班 角标外圈）
+
+/// 故意画得不规整的圆圈：轻微倾斜、半径有起伏，收笔越过起笔一点，
+/// 看起来像随手用笔圈的；不同日期由 seed 决定各自的歪斜方式，避免每个圈一模一样。
+struct HandDrawnCircle: Shape {
+    var seed: Double
+
+    func path(in rect: CGRect) -> Path {
+        let box = rect.insetBy(dx: 0.8, dy: 0.8)
+        let cx = box.midX, cy = box.midY
+        let rx = box.width / 2, ry = box.height / 2
+
+        func rnd(_ n: Int) -> Double {
+            let v = sin(seed * 12.9898 + Double(n) * 78.233) * 43_758.5453
+            return v - floor(v)
+        }
+
+        let start = (-90 + (rnd(1) - 0.5) * 34) * .pi / 180
+        let sweep = (372 + rnd(2) * 24) * .pi / 180   // 略多绕一小段，收笔压住起笔
+        let tilt = (rnd(3) - 0.5) * 0.22              // 整个圈轻微歪斜
+        let wobbleA = 0.035 + rnd(4) * 0.04
+        let wobbleB = 0.025 + rnd(5) * 0.035
+        let phaseA = rnd(6) * 2 * .pi
+        let phaseB = rnd(7) * 2 * .pi
+        let steps = 40
+
+        var path = Path()
+        for i in 0...steps {
+            let t = Double(i) / Double(steps)
+            let a = start + sweep * t
+            let wob = 1 + wobbleA * sin(a * 2 + phaseA) + wobbleB * sin(a * 3 + phaseB)
+            let px = cos(a) * rx * wob
+            let py = sin(a) * ry * wob
+            let x = cx + px * cos(tilt) - py * sin(tilt)
+            let y = cy + px * sin(tilt) + py * cos(tilt)
+            if i == 0 {
+                path.move(to: CGPoint(x: x, y: y))
+            } else {
+                path.addLine(to: CGPoint(x: x, y: y))
+            }
+        }
+        return path
+    }
+}
+
 // MARK: - 选中日详情
 
 struct SelectedDetail: View {
     @EnvironmentObject var settings: AppSettings
+    @EnvironmentObject var holidays: HolidayService
     @ObservedObject var model: CalendarModel
 
     var body: some View {
@@ -289,7 +366,7 @@ struct SelectedDetail: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(String(c.year ?? 0))年\(c.month ?? 0)月\(c.day ?? 0)日 \(weekday)")
                     .font(.system(size: 13, weight: .semibold))
-                Text("农历\(CN.ganzhiYear(lc.year ?? 1))年〔\(CN.zodiacName(lc.year ?? 1))〕 \(CN.lunarMonths[(info.lunarMonth-1)%12])\(CN.lunarDayName(info.lunarDay))")
+                Text("农历\(CN.ganzhiYear(lc.year ?? 1))年〔\(CN.zodiacName(lc.year ?? 1))〕 \(CN.lunarMonthName(info.lunarMonth, isLeap: info.isLeapMonth))\(CN.lunarDayName(info.lunarDay))")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }

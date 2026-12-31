@@ -23,9 +23,9 @@
 
 - 纯原生 **SwiftUI + AppKit**（`NSStatusItem` + `NSPopover`），无第三方依赖
 - 农历基于系统 `Calendar(.chinese)`
-- 24 节气采用「寿星公式」计算（适用 2000–2099）
+- 24 节气采用 2000–2099 年天文历算日期表（修正旧寿星公式在闰年与个别年份的 1–2 天偏差）
 - 节日含公历固定、农历固定、按周（母亲节/父亲节/感恩节）及除夕特判
-- 法定节假日 休/班 为数据表，已内置 2026 全年安排
+- 法定节假日 休/班 联网获取并缓存到本地，内置 2026、2027 兜底数据
 
 ## 📦 安装
 
@@ -63,9 +63,14 @@ swift make_icon.swift    # 生成 icon_1024.png
 
 ## 🗓 维护假日数据
 
-休/班 调休安排每年由国务院公布，无法自动计算。新年份需在
-[`Sources/BeijingTimeCalendar/ChineseCalendar.swift`](Sources/BeijingTimeCalendar/ChineseCalendar.swift)
-的 `Holidays.rest` / `Holidays.work` 集合中按 `"yyyy-M-d"` 补充即可。农历、节气、节日均为自动计算，无需维护。
+休/班 调休安排每年由国务院公布，App 会联网从
+[NateScarlet/holiday-cn](https://github.com/NateScarlet/holiday-cn) 自动更新并缓存。
+离线兜底数据在
+[`Sources/BeijingTimeCalendar/HolidayService.swift`](Sources/BeijingTimeCalendar/HolidayService.swift)
+的 `HolidayParser.builtin` 中，新年份按 `"yyyy-M-d"` 格式同步补充并更新测试即可。
+
+农历、农历节日、节气均为自动计算/查表，无需维护；节气表覆盖 2000–2099 年，
+位于 `ChineseCalendar.swift` 的 `CN.solarTermTable`。
 
 ## 📄 许可
 

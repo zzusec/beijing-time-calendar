@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environmentObject(clock)
                 .environmentObject(settings)
                 .environmentObject(layout)
+                .environmentObject(HolidayService.shared)
         )
         // 内容高度变化（展开/收起设置）时让弹窗跟着变高，不需要手动改窗口 frame。
         host.sizingOptions = [.preferredContentSize]
